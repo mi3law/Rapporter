@@ -1,0 +1,31 @@
+{
+  "name": "rapporter",
+  "description": "Rapportive-style contact cards for Gmail, in Chrome's side panel. Everything stays in your browser.",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "compile": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "node e2e/run.mjs",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/chrome": "^0.3.8",
+    "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.65.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wxt": "^0.21.5"
+  },
+  "dependencies": {
+    "idb": "^8.0.4",
+    "preact": "^11.2.0"
+  }
+}

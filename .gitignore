@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.output/
+.wxt/
+keys/*.pem
+e2e/.profile/
+e2e/artifacts/
+*.log
+.DS_Store
