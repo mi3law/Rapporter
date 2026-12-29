@@ -58,6 +58,8 @@ export interface LinkedInCapture {
   profileUrl: string; // canonical https://www.linkedin.com/in/<slug>/
   contactId: string;
   fields: LinkedInFields;
+  /** Fields you changed before saving. Auto-update leaves these alone. */
+  corrected?: Array<keyof LinkedInFields>;
   /** Local copy of the photo as a data: URL (LinkedIn's photo links expire). */
   photo?: string;
   capturedAt: string;

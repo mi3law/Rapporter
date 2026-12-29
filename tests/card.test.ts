@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assemble, buildCard, dropLiveMemory, forgetLive } from '../src/background/card';
-import { onLinkedInPage, saveCapture } from '../src/background/linkedin';
+import { linkFromTab, onLinkedInPage, saveCapture } from '../src/background/linkedin';
 import { setTabContext } from '../src/background/tabs';
 import { resolveField, setField } from '../src/card/resolve';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../src/shared/settings';
@@ -219,6 +219,43 @@ describe('fixes from review', () => {
     expect(cap.fields.company).toBe('Acme Rockets');
     expect(cap.fields.title).toBe('Fixed by me');
     expect(cap.photo).toBe('data:image/png;base64,CQ==');
+  });
+
+  describe('corrections made before saving a LinkedIn profile', () => {
+    const url = 'https://www.linkedin.com/in/janedoe/';
+    const page = { name: 'Jane Doe', title: 'Wrong title', company: 'Acme', location: 'Oakland' };
+
+    beforeEach(async () => {
+      await settingsWith((s) => (s.linkedinCapture = true));
+      await onLinkedInPage(5, url, page);
+    });
+
+    it('survive later visits, while other fields still update', async () => {
+      await linkFromTab(5, 'jane@acme.com', url, { ...page, title: 'Right title' });
+      // Two visits: the correction has to outlive the first auto-update too.
+      await onLinkedInPage(6, url, { ...page, company: 'Acme Rockets' });
+      await onLinkedInPage(7, url, { ...page, title: 'Another title', company: 'Acme Rockets', location: 'Berlin' });
+      const c = (await store.findContactByEmail('jane@acme.com'))!;
+      expect(resolveField(c, 'title')?.value).toBe('Right title');
+      expect(resolveField(c, 'company')?.value).toBe('Acme Rockets');
+      expect(resolveField(c, 'location')?.value).toBe('Berlin');
+    });
+
+    it('include a field you cleared', async () => {
+      await linkFromTab(5, 'jane@acme.com', url, { ...page, location: '' });
+      await onLinkedInPage(6, url, { ...page, company: 'Acme Rockets' });
+      const c = (await store.findContactByEmail('jane@acme.com'))!;
+      expect(resolveField(c, 'location')).toBeUndefined();
+      expect(resolveField(c, 'company')?.value).toBe('Acme Rockets');
+    });
+
+    it('are dropped when you re-save what the page shows', async () => {
+      await linkFromTab(5, 'jane@acme.com', url, { ...page, title: 'Right title' });
+      await linkFromTab(5, 'jane@acme.com', url, page);
+      await onLinkedInPage(6, url, { ...page, title: 'New title' });
+      const c = (await store.findContactByEmail('jane@acme.com'))!;
+      expect(resolveField(c, 'title')?.value).toBe('New title');
+    });
   });
 });
 
