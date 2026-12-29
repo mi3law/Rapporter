@@ -81,7 +81,12 @@ export async function downloadPhoto(url: string): Promise<string | undefined> {
 }
 
 /** Save a capture and put its fields on the contact. */
-export async function saveCapture(email: string, profileUrlRaw: string, fields: LinkedInFields, opts: { reusePhoto?: string } = {}): Promise<LinkedInCapture> {
+export async function saveCapture(
+  email: string,
+  profileUrlRaw: string,
+  fields: LinkedInFields,
+  opts: { reusePhoto?: string; corrected?: LinkedInCapture['corrected'] } = {},
+): Promise<LinkedInCapture> {
   const profileUrl = canonicalProfileUrl(profileUrlRaw);
   if (!profileUrl) throw new Error('Not a LinkedIn profile URL');
   const contact = await store.getOrCreateContact(email);
@@ -99,7 +104,7 @@ export async function saveCapture(email: string, profileUrlRaw: string, fields: 
   // Never lose a saved photo because this visit's download failed or showed none.
   const photo = downloaded ?? (previous?.contactId === contact.id ? previous.photo : undefined);
   const capturedAt = new Date().toISOString();
-  const capture: LinkedInCapture = { profileUrl, contactId: contact.id, fields, photo, capturedAt };
+  const capture: LinkedInCapture = { profileUrl, contactId: contact.id, fields, corrected: opts.corrected, photo, capturedAt };
   await store.deleteCapturesForContact(contact.id);
   await store.putCapture(capture);
   await store.updateContact(contact.id, (c) => {
@@ -150,11 +155,14 @@ export async function onLinkedInPage(tabId: number, profileUrlRaw: string | null
       ctx.linkedTo = existing.contactId;
       const wasUpdated = prev?.kind === 'linkedin' && prev.profileUrl === profileUrl && !!prev.autoUpdated;
       if (settings.linkedinAutoUpdate && fields?.name) {
-        // Fields the page didn't show keep their saved value (and any fix you made).
-        const merged = mergeFields(existing.fields, fields);
+        // Fields the page didn't show, and ones you corrected, keep their saved value.
+        const merged = mergeFields(existing.fields, fields, existing.corrected);
         if (JSON.stringify(withoutPhotoUrl(merged)) !== JSON.stringify(withoutPhotoUrl(existing.fields))) {
           const photoFresh = existing.photo && Date.now() - Date.parse(existing.capturedAt) < PHOTO_REFRESH_MS;
-          await saveCapture(existing.contactId, profileUrl, merged, photoFresh ? { reusePhoto: existing.photo } : {});
+          await saveCapture(existing.contactId, profileUrl, merged, {
+            reusePhoto: photoFresh ? existing.photo : undefined,
+            corrected: existing.corrected,
+          });
           ctx.autoUpdated = true;
         } else {
           ctx.autoUpdated = wasUpdated;
@@ -166,10 +174,19 @@ export async function onLinkedInPage(tabId: number, profileUrlRaw: string | null
   return ctx;
 }
 
-function mergeFields(saved: LinkedInFields, seen: LinkedInFields): LinkedInFields {
+function mergeFields(saved: LinkedInFields, seen: LinkedInFields, corrected: LinkedInCapture['corrected'] = []): LinkedInFields {
   const out: LinkedInFields = { ...saved };
-  for (const [k, v] of Object.entries(seen)) if (typeof v === 'string' && v.trim()) (out as Record<string, string>)[k] = v;
+  for (const [k, v] of Object.entries(seen) as Array<[keyof LinkedInFields, string | undefined]>) {
+    if (v?.trim() && !corrected.includes(k)) out[k] = v;
+  }
   return out;
+}
+
+const EDITABLE = ['name', 'headline', 'title', 'company', 'location'] as const;
+
+/** The fields you changed (or cleared) in the panel, compared with what the page showed. */
+function correctedFields(shown: LinkedInFields, saved: LinkedInFields): Array<keyof LinkedInFields> {
+  return EDITABLE.filter((k) => (shown[k] ?? '').trim() !== (saved[k] ?? '').trim());
 }
 
 function withoutPhotoUrl(f: LinkedInFields): LinkedInFields {
@@ -178,7 +195,9 @@ function withoutPhotoUrl(f: LinkedInFields): LinkedInFields {
 }
 
 export async function linkFromTab(tabId: number, email: string, profileUrl: string, fields: LinkedInFields): Promise<string> {
-  const capture = await saveCapture(email, profileUrl, fields);
+  const page = await getTabContext(tabId);
+  const shown = page?.kind === 'linkedin' && page.profileUrl === canonicalProfileUrl(profileUrl) ? page.fields : null;
+  const capture = await saveCapture(email, profileUrl, fields, { corrected: shown ? correctedFields(shown, fields) : [] });
   await setFindTab(tabId, null);
   const ctx = await getTabContext(tabId);
   if (ctx?.kind === 'linkedin') await setTabContext(tabId, { ...ctx, findFor: null, linkedTo: capture.contactId, updatedAt: Date.now() });

@@ -48,7 +48,7 @@ Counts are exact up to 1,000, then shown as 1,000+, summed across connected acco
 
 - When a profile loads in a tab opened by Find, the panel asks **Link this profile to jane@acme.com?** and shows exactly what it read, editable, before saving.
 - On any other profile, the panel offers **Save to a contact**.
-- Later visits to a linked profile update the saved copy (a sub-setting, on by default).
+- Later visits to a linked profile update the saved copy (a sub-setting, on by default). Anything you corrected before saving stays as you typed it until you save that profile again.
 - Rapporter keeps a copy of the photo, because LinkedIn's photo links expire. That download is the only request it makes. It never loads pages, searches, clicks or scrolls, and adds nothing to LinkedIn's pages.
 
 If LinkedIn changes its page, fix the selectors in `src/linkedin/parser.ts`.
