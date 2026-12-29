@@ -24,9 +24,8 @@ import {
 } from './Card';
 import { LinkedInPanel } from './LinkedInPanel';
 
-const params = new URLSearchParams(location.search);
-/** ?tabId= lets the panel be opened as a page for testing. */
-const forcedTabId = params.get('tabId') ? Number(params.get('tabId')) : null;
+/** Each tab has its own panel, opened with the tab's ID (see src/shared/panel.ts). */
+const tabId = Number(new URLSearchParams(location.search).get('tabId')) || null;
 
 const FEATURE_LABEL: Record<string, string> = {
   gravatar: 'Gravatar',
@@ -39,33 +38,19 @@ const FEATURE_LABEL: Record<string, string> = {
   x: 'X',
 };
 
-function useActiveTab(): { tabId: number | null; url?: string } {
-  const [state, setState] = useState<{ tabId: number | null; url?: string }>({ tabId: forcedTabId });
+/** The URL of this panel's tab, while it's on a site Rapporter can see. */
+function useTabUrl(): string | undefined {
+  const [url, setUrl] = useState<string>();
   useEffect(() => {
-    if (forcedTabId != null) return;
-    let windowId: number | undefined;
-    const refresh = async () => {
-      const [t] = await chrome.tabs.query({ active: true, ...(windowId != null ? { windowId } : { currentWindow: true }) });
-      if (t?.id != null) setState({ tabId: t.id, url: t.url });
+    if (tabId == null) return;
+    chrome.tabs.get(tabId).then((t) => setUrl(t.url), () => {});
+    const onUpdated = (id: number, change: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
+      if (id === tabId && (change.url || change.status === 'complete')) setUrl(tab.url);
     };
-    chrome.windows.getCurrent().then((w) => {
-      windowId = w.id;
-      refresh();
-    });
-    const onActivated = (info: chrome.tabs.OnActivatedInfo) => {
-      if (windowId == null || info.windowId === windowId) refresh();
-    };
-    const onUpdated = (_id: number, change: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
-      if (tab.active && (windowId == null || tab.windowId === windowId) && (change.url || change.status === 'complete')) refresh();
-    };
-    chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);
-    return () => {
-      chrome.tabs.onActivated.removeListener(onActivated);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-    };
+    return () => chrome.tabs.onUpdated.removeListener(onUpdated);
   }, []);
-  return state;
+  return url;
 }
 
 function PersonSwitcher({ ctx, selected, onPick }: { ctx: GmailContext; selected: string | null; onPick: (e: string) => void }) {
@@ -88,15 +73,17 @@ function PersonSwitcher({ ctx, selected, onPick }: { ctx: GmailContext; selected
   );
 }
 
-function Empty({ url, tabId }: { url?: string; tabId: number | null }) {
+function Empty({ url, capture }: { url?: string; capture: boolean }) {
   const [testX, setTestX] = useState(false);
-  const onGmail = url?.startsWith('https://mail.google.com/');
+  const site = url?.startsWith('https://mail.google.com/') ? 'Gmail' : capture && url?.startsWith('https://www.linkedin.com/') ? 'LinkedIn' : null;
   return (
     <div class="empty">
-      {onGmail ? (
+      {site ? (
         <>
-          <p>Rapporter can't read this Gmail tab yet.</p>
-          <p class="hint">Gmail tabs opened before Rapporter was installed or reloaded need a reload.</p>
+          <p>Rapporter can't read this {site} tab yet.</p>
+          <p class="hint">
+            {site === 'Gmail' ? 'Gmail tabs opened before Rapporter was installed or reloaded need a reload.' : 'LinkedIn tabs opened before capture was turned on need a reload.'}
+          </p>
           <button class="btn" onClick={() => tabId != null && chrome.tabs.reload(tabId)}>
             Reload this tab
           </button>
@@ -104,7 +91,7 @@ function Empty({ url, tabId }: { url?: string; tabId: number | null }) {
       ) : (
         <>
           <p>Open a thread in Gmail, or start writing an email, to see who you're talking to.</p>
-          <p class="hint">On a LinkedIn profile, this panel can link it to a contact once LinkedIn capture is on in settings.</p>
+          {!capture && <p class="hint">On a LinkedIn profile, this panel can link it to a contact once LinkedIn capture is on in settings.</p>}
         </>
       )}
       <details class="x-test" open={testX} onToggle={(e) => setTestX((e.target as HTMLDetailsElement).open)}>
@@ -118,7 +105,7 @@ function Empty({ url, tabId }: { url?: string; tabId: number | null }) {
 
 export function App() {
   const client = useMemo(() => new WorkerClient(), []);
-  const { tabId, url } = useActiveTab();
+  const url = useTabUrl();
   const [ctx, setCtx] = useState<TabContext | null>(null);
   const [ctxLoaded, setCtxLoaded] = useState(false);
   const [card, setCard] = useState<CardView | null>(null);
@@ -227,7 +214,7 @@ export function App() {
   if (tabId == null || !ctxLoaded || !settings) {
     body = <div class="empty"><span class="spinner" /></div>;
   } else if (!ctx) {
-    body = <Empty url={url} tabId={tabId} />;
+    body = <Empty url={url} capture={settings.linkedinCapture} />;
   } else if (ctx.kind === 'linkedin') {
     body = <LinkedInPanel ctx={ctx} tabId={tabId} client={client} />;
   } else if (!ctx.participants.length) {

@@ -39,6 +39,9 @@ const session = makeArea('session', storageListeners);
 
 export const granted = { all: true };
 
+/** Open tabs. Like Chrome, leave `url` out for sites Rapporter has no access to. */
+export const openTabs = new Map<number, { id: number; url?: string }>();
+
 const chromeMock = {
   runtime: { id: 'gkloajilaammopeaabmkoldbbokaboej', getManifest: () => ({ version: '0.1.0' }) },
   storage: {
@@ -58,7 +61,15 @@ const chromeMock = {
     getRedirectURL: () => 'https://gkloajilaammopeaabmkoldbbokaboej.chromiumapp.org/',
     launchWebAuthFlow: vi.fn(),
   },
-  tabs: { create: vi.fn(async (o: { url: string }) => ({ id: 99, url: o.url })) },
+  tabs: {
+    create: vi.fn(async (o: { url: string }) => ({ id: 99, url: o.url })),
+    get: vi.fn(async (id: number) => {
+      const tab = openTabs.get(id);
+      if (!tab) throw new Error(`No tab with id: ${id}.`);
+      return tab;
+    }),
+  },
+  sidePanel: { setOptions: vi.fn(async (_o: { tabId?: number; path?: string; enabled?: boolean }) => {}) },
   scripting: {
     getRegisteredContentScripts: vi.fn(async () => []),
     registerContentScripts: vi.fn(async () => {}),
@@ -77,4 +88,6 @@ beforeEach(() => {
   local._reset();
   session._reset();
   granted.all = true;
+  openTabs.clear();
+  vi.clearAllMocks();
 });

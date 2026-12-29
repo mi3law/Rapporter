@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Requests } from '../../shared/messages';
+import { openPanel } from '../../shared/panel';
 import type { Settings } from '../../shared/settings';
 import { FIELD_KEYS, LINK_KEYS, type CardField, type CardView, type FieldKey, type LinkKey } from '../../shared/types';
 import { fmtAgo, fmtCount, fmtDate, hostOf, initials, sourceLabel } from '../format';
@@ -202,9 +204,18 @@ export function EditForm({ card, act, onDone }: { card: CardView; act: Act; onDo
 export function FindOnLinkedIn({ card, act, tabId }: { card: CardView; act: Act; tabId: number | null }) {
   if (card.capture) return null;
   const direct = card.links.linkedin?.url;
+  const find = async () => {
+    try {
+      const opened = await act<Requests['linkedin:find']['res']>('linkedin:find', { email: card.email, tabId: tabId ?? undefined });
+      // Chrome only allows this within a few seconds of the click. If it refuses, the toolbar icon still opens it.
+      if (opened?.tabId != null) await openPanel(opened.tabId);
+    } catch {
+      /* act shows its own errors */
+    }
+  };
   return (
     <div class="find-linkedin">
-      <button class="btn" onClick={() => act('linkedin:find', { email: card.email, tabId: tabId ?? undefined })}>
+      <button class="btn" onClick={find}>
         Find on LinkedIn
       </button>
       <span class="hint">{direct ? 'Opens the profile from their ' + sourceLabel(card.links.linkedin!.source).toLowerCase() : "Opens LinkedIn's people search"}</span>

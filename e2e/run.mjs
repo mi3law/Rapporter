@@ -1,7 +1,8 @@
 /**
  * End-to-end check: loads the built extension in Chromium, serves the Gmail
  * fixtures at mail.google.com, and drives the side panel (opened as a page with
- * ?tabId= because Chrome only opens real side panels on a user click).
+ * ?tabId=, because Playwright can't click inside a real side panel). A real one
+ * is opened too, to check which tabs it shows on.
  *
  *   npm run build && npm run e2e
  */
@@ -29,7 +30,7 @@ const check = (label, ok, detail = '') => {
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium',
   headless: true,
-  args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
+  args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`, '--enable-unsafe-extension-debugging'],
   viewport: { width: 1200, height: 900 },
 });
 
@@ -78,6 +79,73 @@ try {
   const banner = (await panel.textContent('.banner').catch(() => '')) ?? '';
   check('asks Chrome approval for default-on lookups', banner.includes('Gravatar') && banner.includes('GitHub'), banner.trim());
   await panel.screenshot({ path: join(out, 'panel-thread.png'), fullPage: true });
+
+  // The real side panel: on any tab, open by default on Gmail only.
+  await ctx.route('https://example.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Example</title><p>hi</p>' }));
+  const cdp = await ctx.browser().newBrowserCDPSession();
+  const openTab = async (url) => {
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.bringToFront();
+    await page.waitForTimeout(300);
+    const id = await sw.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id);
+    return { page, id };
+  };
+  const clickIcon = async ({ page }) => {
+    const session = await ctx.newCDPSession(page);
+    const { targetInfo } = await session.send('Target.getTargetInfo');
+    await session.detach();
+    const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    const tab = targetInfos.filter((t) => t.url === targetInfo.url).at(-1);
+    await cdp.send('Extensions.triggerAction', { id: extId, targetId: tab.targetId });
+  };
+  const realPanel = (id) =>
+    panel.evaluate((search) => {
+      const w = chrome.extension.getViews().find((v) => v !== window && v.location.pathname === '/sidepanel.html' && v.location.search === search);
+      return w?.document.visibilityState ?? 'closed';
+    }, `?tabId=${id}`);
+  const expectPanel = async (label, { id }, want) => {
+    let got;
+    for (let i = 0; i < 30 && (got = await realPanel(id)) !== want; i++) await panel.waitForTimeout(100);
+    check(label, got === want, got);
+  };
+  /** For "stays closed": give it time to open before looking. */
+  const expectStaysClosed = async (label, tab) => {
+    await panel.waitForTimeout(600);
+    await expectPanel(label, tab, 'closed');
+  };
+  const click = ({ page }) => page.mouse.click(5, 5);
+
+  check('no window-wide panel in the manifest', !manifest.side_panel);
+  const mail = await openTab('https://mail.google.com/mail/u/1/#inbox/18c1a2b3c4d5');
+  await click(mail);
+  await expectPanel('panel opens by default on Gmail, on the first click', mail, 'visible');
+  await clickIcon(mail);
+  await expectPanel('icon closes it', mail, 'closed');
+  await click(mail);
+  await expectStaysClosed('it stays closed on that tab', mail);
+  await mail.page.reload();
+  await mail.page.waitForTimeout(300);
+  await mail.page.keyboard.press('j');
+  await expectStaysClosed('also after a reload', mail);
+  await clickIcon(mail);
+  await expectPanel('icon reopens it', mail, 'visible');
+
+  const other = await openTab('https://example.com/');
+  await expectPanel('panel hides on another tab', mail, 'hidden');
+  await click(other);
+  await expectStaysClosed('panel is closed by default on other sites', other);
+  await clickIcon(other);
+  await expectPanel('icon opens it on other sites too', other, 'visible');
+  await mail.page.bringToFront();
+  await expectPanel('panel is back on returning to Gmail', mail, 'visible');
+  await mail.page.goto('https://example.com/left');
+  await expectPanel('leaving Gmail in the same tab closes the panel', mail, 'closed');
+  await mail.page.goto('https://mail.google.com/mail/u/1/#inbox/18c1a2b3c4d5');
+  await mail.page.waitForTimeout(300);
+  await mail.page.keyboard.press('j');
+  await expectPanel('back on Gmail it opens by default again, on a key press', mail, 'visible');
+  await mail.page.close();
 
   // Turn lookups off so the rest stays offline.
   await sw.evaluate(async () => {
@@ -129,7 +197,6 @@ try {
   await panel.screenshot({ path: join(out, 'panel-compose.png'), fullPage: true });
 
   // Leaving Gmail clears the card, even though Rapporter can't see the new site's URL.
-  await ctx.route('https://example.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Example</title><p>hi</p>' }));
   await gmail.goto('https://example.com/');
   await panel.waitForSelector('.empty', { timeout: 8000 }).then(
     () => check('leaving Gmail clears the card', true),
@@ -148,13 +215,10 @@ try {
   await opts.screenshot({ path: join(out, 'settings.png'), fullPage: true });
 
   // Empty state on a non-Gmail tab.
-  const blank = await ctx.newPage();
-  await blank.goto('about:blank');
-  const blankId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'about:blank' }))[0]?.id ?? -1);
   const panel2 = await ctx.newPage();
   await panel2.setViewportSize({ width: 380, height: 600 });
-  await panel2.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${blankId}`);
-  await panel2.waitForSelector('.empty p');
+  await panel2.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${other.id}`);
+  await panel2.waitForSelector('.empty p', { timeout: 8000 });
   check('empty state on other tabs', (await panel2.textContent('.empty')).includes('Open a thread in Gmail'));
   await panel2.screenshot({ path: join(out, 'panel-empty.png') });
 } catch (err) {

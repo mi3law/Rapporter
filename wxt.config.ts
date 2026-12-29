@@ -32,6 +32,8 @@ export default defineConfig({
     'build:manifestGenerated': (_wxt, manifest) => {
       const required = new Set(['https://mail.google.com/*', 'https://gmail.googleapis.com/*']);
       manifest.host_permissions = (manifest.host_permissions ?? []).filter((p: string) => required.has(p));
+      // No window-wide panel: each tab gets its own (see src/shared/panel.ts).
+      delete manifest.side_panel;
     },
   },
 });

@@ -1,11 +1,13 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { forgetLive } from '../src/background/card';
-import { handleContentMessage, handlePanelPort } from '../src/background/server';
+import { onPanelClosed, panelWanted } from '../src/background/panel';
+import { handleContentMessage, handlePanelPort, onTabNavigated } from '../src/background/server';
 import { PANEL_PORT, type PushEvent, type ResponseEnvelope } from '../src/shared/messages';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../src/shared/settings';
 import type { GmailContext } from '../src/shared/types';
 import * as store from '../src/store/db';
+import { openTabs } from './setup';
 
 /** A fake side panel connected to the worker over a port. */
 function connectPanel() {
@@ -34,7 +36,8 @@ function connectPanel() {
     throw new Error(`no reply to ${type}`);
   };
   const pushes = () => received.filter((m): m is PushEvent => 'event' in m);
-  return { request, pushes };
+  const close = () => onDisconnect.forEach((f) => f());
+  return { request, pushes, close };
 }
 
 const sender = (tabId: number) => ({ id: 'gkloajilaammopeaabmkoldbbokaboej', tab: { id: tabId } }) as chrome.runtime.MessageSender;
@@ -135,6 +138,30 @@ describe('service worker messaging', () => {
     await handleContentMessage({ type: 'linkedin:page', profileUrl: 'https://www.linkedin.com/in/janedoe/', fields: { name: 'Jane' } }, sender(3));
     expect(panel.pushes()).toHaveLength(0);
     expect(await panel.request('watch', { tabId: 3 })).toBeNull();
+  });
+
+  it('tells the panel which tab Find opened, so it can open there too', async () => {
+    const panel = connectPanel();
+    expect((await panel.request<{ tabId?: number }>('linkedin:find', { email: 'jane@acme.com' })).tabId).toBe(99);
+  });
+
+  it('remembers that you closed the panel on Gmail, until you reopen it or leave', async () => {
+    const url = 'https://mail.google.com/mail/u/0/';
+    openTabs.set(5, { id: 5, url });
+    await handleContentMessage({ type: 'gmail:context', context: ctx('t1') }, sender(5));
+    const panel = connectPanel();
+    await panel.request('watch', { tabId: 5 });
+    expect(await panelWanted(5, url)).toBe(true);
+    panel.close();
+    expect(await panelWanted(5, url)).toBe(false);
+
+    await connectPanel().request('watch', { tabId: 5 });
+    expect(await panelWanted(5, url)).toBe(true);
+
+    await onPanelClosed(5);
+    await onTabNavigated(5, undefined); // a site Rapporter can't see
+    expect(chrome.sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 5, enabled: false });
+    expect(await panelWanted(5, url)).toBe(true);
   });
 
   it('rejects files that are not Rapporter exports', async () => {

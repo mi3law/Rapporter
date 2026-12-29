@@ -20,10 +20,14 @@ export function syncLinkedInScript(): Promise<boolean> {
   return syncChain;
 }
 
-async function syncOnce(): Promise<boolean> {
+/** Capture is switched on and Chrome has granted access. */
+export async function linkedInCaptureActive(): Promise<boolean> {
   const settings = await loadSettings();
-  const granted = await chrome.permissions.contains({ origins: [...FEATURE_ORIGINS.linkedin] });
-  const want = settings.linkedinCapture && granted;
+  return settings.linkedinCapture && (await chrome.permissions.contains({ origins: [...FEATURE_ORIGINS.linkedin] }));
+}
+
+async function syncOnce(): Promise<boolean> {
+  const want = await linkedInCaptureActive();
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [LINKEDIN_SCRIPT_ID] });
   try {
     if (want && !existing.length) {
@@ -47,7 +51,7 @@ async function syncOnce(): Promise<boolean> {
 }
 
 /** Open the contact's LinkedIn profile if a source linked one, else LinkedIn's people search. */
-export async function find(email: string, openerTabId?: number): Promise<string> {
+export async function find(email: string, openerTabId?: number): Promise<{ url: string; tabId?: number }> {
   const contact = (await store.findContactByEmail(email)) ?? store.emptyContact(email);
   const known = resolveLink(contact, 'linkedin')?.url;
   const name = resolveField(contact, 'name')?.value;
@@ -55,7 +59,7 @@ export async function find(email: string, openerTabId?: number): Promise<string>
   const url = known ?? peopleSearchUrl(name, company, email);
   const tab = await chrome.tabs.create({ url, openerTabId, active: true });
   if (tab.id != null) await setFindTab(tab.id, email);
-  return url;
+  return { url, tabId: tab.id };
 }
 
 function toBase64(buf: ArrayBuffer): string {

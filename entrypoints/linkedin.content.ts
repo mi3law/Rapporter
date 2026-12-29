@@ -1,4 +1,5 @@
 import { canonicalProfileUrl, parseProfile } from '../src/linkedin/parser';
+import { openPanelByDefault } from '../src/shared/autoOpen';
 import type { ContentMessage } from '../src/shared/messages';
 
 /**
@@ -10,6 +11,7 @@ export default defineContentScript({
   matches: ['https://www.linkedin.com/*'],
   registration: 'runtime',
   main(ctx) {
+    openPanelByDefault(ctx);
     let lastKey = '';
 
     const check = () => {

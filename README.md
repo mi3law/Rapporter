@@ -17,7 +17,7 @@ npm run build
 ```
 
 1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick `dist/chrome-mv3`.
-2. Pin Rapporter to the toolbar and click its icon on a Gmail tab. The side panel opens on the right and follows you between tabs.
+2. Pin Rapporter to the toolbar. On Gmail, the side panel opens on the right at your first click or key press (Chrome doesn't let extensions open it without one). The toolbar icon closes and reopens it; once closed, it stays closed on that tab until you reopen it or leave Gmail. On any other tab it stays out of the way until you click the icon.
 3. The settings page opens on first install. The public lookups (Gravatar, GitHub, Bluesky, Wikidata, company website) are on by default but need Chrome's approval once: click **Allow** on the settings page or in the panel.
 
 The extension ID is fixed by the key in `wxt.config.ts`, so it is always **`gkloajilaammopeaabmkoldbbokaboej`**, even when loaded unpacked. After changing code, run `npm run build` and click the reload icon on `chrome://extensions`, then reload your Gmail tabs.
@@ -42,10 +42,11 @@ Counts are exact up to 1,000, then shown as 1,000+, summed across connected acco
 
 ## LinkedIn
 
-**Find on LinkedIn** is always available on a contact with no linked profile. It opens the profile their signature (or another source) links to, or else LinkedIn's own people search, pre-filled with their name and company.
+**Find on LinkedIn** is always available on a contact with no linked profile. In a new tab, with the side panel, it opens the profile their signature (or another source) links to, or else LinkedIn's own people search, pre-filled with their name and company.
 
 **Capture** is opt-in (settings, off by default). Turning it on asks Chrome for access to linkedin.com and its image server. With capture on:
 
+- The side panel opens by default on linkedin.com, the same way as on Gmail.
 - When a profile loads in a tab opened by Find, the panel asks **Link this profile to jane@acme.com?** and shows exactly what it read, editable, before saving.
 - On any other profile, the panel offers **Save to a contact**.
 - Later visits to a linked profile update the saved copy (a sub-setting, on by default).
@@ -67,7 +68,7 @@ launchctl setenv OLLAMA_ORIGINS "chrome-extension://gkloajilaammopeaabmkoldbboka
 
 ## X posts
 
-Recent X posts appear through X's official profile embed, which uses your X login in this Chrome profile. To check it works, open the panel on any non-Gmail tab and expand **Check that X posts can show here**, or use **Test the X embed** in settings. If it shows nothing, collapse the X block on any card (it stays collapsed) or turn X posts off. The card still links to their X profile. Bluesky posts don't need a login.
+Recent X posts appear through X's official profile embed, which uses your X login in this Chrome profile. To check it works, use **Test the X embed** in settings. If it shows nothing, collapse the X block on any card (it stays collapsed) or turn X posts off. The card still links to their X profile. Bluesky posts don't need a login.
 
 ## What leaves your browser
 
@@ -130,11 +131,13 @@ npm run build && npm run e2e
 | `src/linkedin/parser.ts` | Every LinkedIn selector, in one file |
 | `src/ai/ollama.ts` | Local AI brief |
 | `src/store/db.ts` | IndexedDB store |
+| `src/shared/autoOpen.ts`, `src/background/panel.ts` | Opens the side panel by default on Gmail and LinkedIn, until you close it |
 | `src/background/card.ts` | Builds a card: saved data first, then each lookup as it answers |
 
 ## If something breaks
 
 - **Panel says it can't read the Gmail tab:** reload the tab (tabs opened before installing or reloading Rapporter need it).
+- **Panel doesn't open by itself on Gmail:** reload the tab. If you closed the panel there earlier, click the toolbar icon.
 - **Wrong or missing people on a thread:** Gmail changed its page. Fix `src/gmail/adapter.ts`; the rest of the card keeps working.
 - **GitHub details missing:** GitHub allows 10 searches a minute without a token. Add a token in settings.
 - **Workspace account won't connect:** your admin may block unverified apps. Everything else works, and Search Gmail still opens the list.

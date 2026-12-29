@@ -1,10 +1,13 @@
 import type { CardView, Contact, FieldKey, GmailContext, LinkedInFields, LinkKey, TabContext } from './types';
 
-/** Content scripts -> service worker (one-way, chrome.runtime.sendMessage). */
+/** Content scripts -> service worker (chrome.runtime.sendMessage). Only the panel: messages get an answer, a boolean. */
 export type ContentMessage =
   | { type: 'gmail:context'; context: GmailContext }
   | { type: 'gmail:hover'; email: string }
-  | { type: 'linkedin:page'; profileUrl: string | null; fields: LinkedInFields | null };
+  | { type: 'linkedin:page'; profileUrl: string | null; fields: LinkedInFields | null }
+  /** Should the panel open by default here? */
+  | { type: 'panel:wanted' }
+  | { type: 'panel:open' };
 
 export interface ContactSummary {
   id: string;
@@ -26,7 +29,7 @@ export interface Requests {
     res: CardView;
   };
   'brief:write': { req: { email: string }; res: CardView };
-  'linkedin:find': { req: { email: string; tabId?: number }; res: { url: string } };
+  'linkedin:find': { req: { email: string; tabId?: number }; res: { url: string; tabId?: number } };
   'linkedin:link': {
     req: { tabId: number; email: string; fields: LinkedInFields; profileUrl: string };
     res: { contactId: string };

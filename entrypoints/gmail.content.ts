@@ -1,4 +1,5 @@
 import { personAt, readGmail } from '../src/gmail/adapter';
+import { openPanelByDefault } from '../src/shared/autoOpen';
 import type { ContentMessage } from '../src/shared/messages';
 import { loadSettings, myAddressSet, onSettingsChanged, type Settings } from '../src/shared/settings';
 
@@ -11,6 +12,7 @@ export default defineContentScript({
   runAt: 'document_idle',
   allFrames: false,
   async main(ctx) {
+    openPanelByDefault(ctx);
     let settings: Settings = await loadSettings();
     let lastSent = '';
 

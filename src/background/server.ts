@@ -9,7 +9,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, updateSettings, withDefau
 import type { CardView, FieldKey, GmailContext, LinkKey, TabContext } from '../shared/types';
 import * as store from '../store/db';
 import { assemble, buildCard, forgetLive, markReconnected } from './card';
-import { deleteCapture, find, linkFromTab, onLinkedInPage, syncLinkedInScript } from './linkedin';
+import { deleteCapture, find, linkedInCaptureActive, linkFromTab, onLinkedInPage, syncLinkedInScript } from './linkedin';
+import { onPanelClosed, onPanelOpened, onTabLeft } from './panel';
 import { dropTab, getTabContext, patchTabContext, setFindTab, setTabContext } from './tabs';
 
 interface PanelConn {
@@ -71,6 +72,7 @@ type Handlers = { [K in RequestType]: Handler<K> };
 const handlers: Handlers = {
   async watch({ tabId }, conn) {
     conn.watching = tabId;
+    void onPanelOpened(tabId);
     return getTabContext(tabId);
   },
 
@@ -140,7 +142,7 @@ const handlers: Handlers = {
   },
 
   async 'linkedin:find'({ email, tabId }) {
-    return { url: await find(requireEmail(email), tabId) };
+    return find(requireEmail(email), tabId);
   },
 
   async 'linkedin:link'({ tabId, email, fields, profileUrl }) {
@@ -264,7 +266,10 @@ export function handlePanelPort(port: chrome.runtime.Port) {
   if (port.name !== PANEL_PORT) return;
   const conn: PanelConn = { port, watching: null };
   panels.add(conn);
-  port.onDisconnect.addListener(() => panels.delete(conn));
+  port.onDisconnect.addListener(() => {
+    panels.delete(conn);
+    if (conn.watching != null) void onPanelClosed(conn.watching);
+  });
   port.onMessage.addListener(async (msg: RequestEnvelope) => {
     const handler = handlers[msg.type] as Handler<RequestType> | undefined;
     if (!handler) {
@@ -320,8 +325,7 @@ export async function handleContentMessage(msg: ContentMessage, sender: chrome.r
   } else if (msg.type === 'linkedin:page') {
     // A reader injected before capture was turned off keeps running until its
     // tab reloads: ignore it unless capture is on and still has access.
-    const settings = await loadSettings();
-    if (!settings.linkedinCapture || !(await chrome.permissions.contains({ origins: [...FEATURE_ORIGINS.linkedin] }))) return;
+    if (!(await linkedInCaptureActive())) return;
     const ctx = await onLinkedInPage(tabId, msg.profileUrl, msg.fields);
     pushContext(tabId, ctx);
     if (ctx.autoUpdated && ctx.linkedTo) await freshCard(ctx.linkedTo);
@@ -357,5 +361,6 @@ export async function onTabNavigated(tabId: number, url: string | undefined) {
   if (!stillThere) {
     await dropTab(tabId);
     pushContext(tabId, null);
+    await onTabLeft(tabId, url);
   }
 }
